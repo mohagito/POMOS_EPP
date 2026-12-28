@@ -7,7 +7,7 @@ import React, {
   useState,
 } from 'react';
 import {
-  User as UserIcon,
+  Delete,
   Lock,
   Eye,
   EyeOff,
@@ -145,7 +145,7 @@ export const ProductionEntryPage: React.FC = () => {
     authError,
     getToken,
     consumeInitialSnapshot,
-    signInWithUsername,
+    signInWithPin,
     clearAuthError,
   } = useAuth();
 
@@ -161,9 +161,8 @@ export const ProductionEntryPage: React.FC = () => {
   const [traceabilitySeed, setTraceabilitySeed] =
     useState<TraceabilityDrilldownSeed | null>(null);
 
-  const [loginUsername, setLoginUsername] = useState<string>('');
-  const [loginPassword, setLoginPassword] = useState<string>('');
-  const [showPassword, setShowPassword] = useState<boolean>(false);
+  const [loginPin, setLoginPin] = useState<string>('');
+  const [showPin, setShowPin] = useState<boolean>(false);
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
 
   const [catalogueProducts, setCatalogueProducts] = useState<
@@ -856,10 +855,33 @@ export const ProductionEntryPage: React.FC = () => {
     if (isSigningIn) return;
     setIsSigningIn(true);
     try {
-      await signInWithUsername(loginUsername, loginPassword);
+      const ok = await signInWithPin(loginPin);
+      if (!ok) {
+        setLoginPin('');
+      } else {
+        setLoginPin('');
+        setShowPin(false);
+      }
     } finally {
       setIsSigningIn(false);
     }
+  };
+
+  const handlePinKeypadAppend = (digit: string) => {
+    if (isSigningIn) return;
+    if (authError) clearAuthError();
+    setLoginPin((prev) => (prev.length >= 24 ? prev : prev + digit));
+  };
+
+  const handlePinKeypadBackspace = () => {
+    if (isSigningIn) return;
+    setLoginPin((prev) => prev.slice(0, -1));
+  };
+
+  const handlePinKeypadClear = () => {
+    if (isSigningIn) return;
+    if (authError) clearAuthError();
+    setLoginPin('');
   };
 
   const handleOpenQuickTransfer = useCallback(
@@ -941,28 +963,34 @@ export const ProductionEntryPage: React.FC = () => {
     );
   }
 
-  // Clean Industrial Username / Password Login Screen (No Google Sign-In)
+  // Clean Industrial PIN-Only Login Screen (Operator or Manager PIN)
   if (!profile || !accountRole) {
+    const keypadDigits = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
     return (
-      <div className="min-h-screen bg-[#1E162B] flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-white rounded-3xl p-8 sm:p-10 shadow-xl border-2 border-[#7F58AF] space-y-6 text-center">
-          <div className="flex flex-col items-center space-y-3">
-            <div className="px-6 py-3 bg-white rounded-none border-none flex justify-center">
+      <div className="min-h-screen bg-[#1E162B] flex items-center justify-center p-4 sm:p-6">
+        <div className="max-w-sm w-full bg-white rounded-3xl p-7 sm:p-8 shadow-xl border-2 border-[#7F58AF] space-y-5 text-center">
+          <div className="flex flex-col items-center space-y-2.5">
+            <div className="px-4 py-2 bg-white flex justify-center">
               <img
                 src="/assets/aistudio/EPP_NATUR_LOGO_ef7b83ec.webp"
                 alt="E.P.P. Natur Logo"
-                className="h-16 w-auto object-contain"
+                className="h-14 w-auto object-contain"
               />
             </div>
-            <h1 className="text-2xl font-extrabold text-[#1E162B] font-display uppercase tracking-wide">
-              SIGN IN
-            </h1>
+            <div>
+              <h1 className="text-xl font-extrabold text-[#1E162B] font-display uppercase tracking-wide">
+                ENTER PIN
+              </h1>
+              <p className="text-xs font-medium text-[#1E162B]/60 mt-0.5">
+                Operator or Manager access
+              </p>
+            </div>
           </div>
 
           {authError && (
             <div
               role="alert"
-              className="p-3.5 rounded-xl bg-[#E84D8A]/10 border border-[#E84D8A]/40 text-left flex items-start gap-2.5 text-xs font-semibold text-[#1E162B]"
+              className="p-3 rounded-xl bg-[#E84D8A]/10 border border-[#E84D8A]/40 text-left flex items-start gap-2.5 text-xs font-semibold text-[#1E162B]"
             >
               <AlertTriangle className="w-4 h-4 text-[#E84D8A] shrink-0 mt-0.5" />
               <div className="flex-1">{authError}</div>
@@ -976,67 +1004,82 @@ export const ProductionEntryPage: React.FC = () => {
             </div>
           )}
 
-          <form onSubmit={handleLoginSubmit} className="space-y-4 text-left">
-            <div>
-              <label
-                htmlFor="pomos-login-username"
-                className="block text-xs font-extrabold text-[#1E162B] uppercase mb-1.5"
+          <form onSubmit={handleLoginSubmit} className="space-y-4">
+            <div className="relative">
+              <Lock className="w-4 h-4 text-[#7F58AF] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                id="pomos-login-pin"
+                type={showPin ? 'text' : 'password'}
+                inputMode="numeric"
+                autoComplete="off"
+                autoFocus
+                disabled={isSigningIn}
+                value={loginPin}
+                onChange={(e) => {
+                  if (authError) clearAuthError();
+                  setLoginPin(e.target.value);
+                }}
+                placeholder="••••••"
+                aria-label="Access PIN"
+                className="w-full pl-10 pr-10 py-3.5 text-center text-lg font-mono font-extrabold tracking-[0.35em] text-[#1E162B] bg-[#FAF9F6] border-2 border-[#7F58AF]/35 rounded-xl focus:outline-none focus:bg-white focus:border-[#7F58AF] disabled:opacity-60 placeholder:tracking-[0.35em] placeholder:text-[#1E162B]/30"
+              />
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={() => setShowPin((prev) => !prev)}
+                aria-label={showPin ? 'Hide PIN' : 'Show PIN'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#7F58AF] hover:text-[#1E162B] rounded-lg cursor-pointer"
               >
-                Username
-              </label>
-              <div className="relative">
-                <UserIcon className="w-4 h-4 text-[#7F58AF] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  id="pomos-login-username"
-                  type="text"
-                  autoComplete="username"
-                  disabled={isSigningIn}
-                  value={loginUsername}
-                  onChange={(e) => setLoginUsername(e.target.value)}
-                  placeholder="amina@epp.es or OP"
-                  className="w-full pl-10 pr-3.5 py-3 text-sm font-mono font-bold text-[#1E162B] bg-[#FAF9F6] border-2 border-[#7F58AF]/35 rounded-xl focus:outline-none focus:bg-white focus:border-[#7F58AF] disabled:opacity-60"
-                />
-              </div>
+                {showPin ? (
+                  <EyeOff className="w-4 h-4" />
+                ) : (
+                  <Eye className="w-4 h-4" />
+                )}
+              </button>
             </div>
 
-            <div>
-              <label
-                htmlFor="pomos-login-password"
-                className="block text-xs font-extrabold text-[#1E162B] uppercase mb-1.5"
-              >
-                Password
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-[#7F58AF] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  id="pomos-login-password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  disabled={isSigningIn}
-                  value={loginPassword}
-                  onChange={(e) => setLoginPassword(e.target.value)}
-                  placeholder="Enter password"
-                  className="w-full pl-10 pr-10 py-3 text-sm font-mono font-bold text-[#1E162B] bg-[#FAF9F6] border-2 border-[#7F58AF]/35 rounded-xl focus:outline-none focus:bg-white focus:border-[#7F58AF] disabled:opacity-60"
-                />
+            <div className="grid grid-cols-3 gap-2">
+              {keypadDigits.map((digit) => (
                 <button
+                  key={digit}
                   type="button"
-                  tabIndex={-1}
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#7F58AF] hover:text-[#1E162B] rounded-lg cursor-pointer"
+                  disabled={isSigningIn}
+                  onClick={() => handlePinKeypadAppend(digit)}
+                  className="h-12 rounded-xl bg-[#FAF9F6] hover:bg-[#7F58AF]/10 active:bg-[#7F58AF]/20 border border-[#7F58AF]/25 text-lg font-mono font-extrabold text-[#1E162B] transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  {showPassword ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
+                  {digit}
                 </button>
-              </div>
+              ))}
+              <button
+                type="button"
+                disabled={isSigningIn || !loginPin}
+                onClick={handlePinKeypadClear}
+                className="h-12 rounded-xl bg-[#FAF9F6] hover:bg-[#E84D8A]/10 border border-[#7F58AF]/25 text-xs font-extrabold uppercase tracking-wider text-[#1E162B]/70 hover:text-[#E84D8A] transition-colors cursor-pointer disabled:opacity-40"
+              >
+                CLR
+              </button>
+              <button
+                type="button"
+                disabled={isSigningIn}
+                onClick={() => handlePinKeypadAppend('0')}
+                className="h-12 rounded-xl bg-[#FAF9F6] hover:bg-[#7F58AF]/10 active:bg-[#7F58AF]/20 border border-[#7F58AF]/25 text-lg font-mono font-extrabold text-[#1E162B] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                0
+              </button>
+              <button
+                type="button"
+                disabled={isSigningIn || !loginPin}
+                onClick={handlePinKeypadBackspace}
+                aria-label="Backspace"
+                className="h-12 rounded-xl bg-[#FAF9F6] hover:bg-[#7F58AF]/10 border border-[#7F58AF]/25 flex items-center justify-center text-[#1E162B]/70 hover:text-[#1E162B] transition-colors cursor-pointer disabled:opacity-40"
+              >
+                <Delete className="w-5 h-5" />
+              </button>
             </div>
 
             <button
               type="submit"
-              disabled={isSigningIn}
+              disabled={isSigningIn || !loginPin.trim()}
               className="w-full py-3.5 px-5 rounded-xl bg-[#7F58AF] hover:bg-[#6B469B] active:scale-[0.99] text-white font-extrabold text-sm tracking-wider uppercase flex items-center justify-center gap-2 shadow-xs transition-colors duration-75 cursor-pointer disabled:opacity-50"
             >
               <LogIn className="w-4 h-4 text-[#FEB326]" />

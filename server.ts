@@ -51,6 +51,8 @@ import { validateCatalogueBatch } from './src/validation/productionValidation.ts
 import { resolveLoginUsernameToEmail } from './src/validation/loginMapping.ts';
 import {
   invalidateResolvedUserCache,
+  PinConfigError,
+  verifyProvisionedUserByPin,
   verifyProvisionedUserCredentials,
 } from './src/db/users.ts';
 import {
@@ -87,7 +89,10 @@ function resolveTrustProxySetting(
     return explicitOption;
   }
   const rawEnv = (process.env.POMOS_TRUST_PROXY || '').trim();
-  if (!rawEnv || rawEnv === 'false' || rawEnv === '0') {
+  if (!rawEnv) {
+    return process.env.VERCEL === '1' ? 1 : false;
+  }
+  if (rawEnv === 'false' || rawEnv === '0') {
     return false;
   }
   if (rawEnv === 'true') {
@@ -148,6 +153,26 @@ function resolveSafeBatAppUrl(req: express.Request): string {
     !UNSAFE_BAT_CHARS.test(forwardedHost)
   ) {
     return `https://${forwardedHost}`;
+  }
+
+  const requestHost = String(req.headers.host || '').trim();
+  if (
+    requestHost &&
+    SAFE_HOST_PATTERN.test(requestHost) &&
+    !requestHost.toLowerCase().startsWith('localhost') &&
+    !requestHost.startsWith('127.') &&
+    !UNSAFE_BAT_CHARS.test(requestHost)
+  ) {
+    return `https://${requestHost}`;
+  }
+
+  const vercelHost = (process.env.VERCEL_URL || '').trim();
+  if (
+    vercelHost &&
+    SAFE_HOST_PATTERN.test(vercelHost) &&
+    !UNSAFE_BAT_CHARS.test(vercelHost)
+  ) {
+    return `https://${vercelHost}`;
   }
 
   return DEFAULT_APP_URL;
@@ -227,6 +252,11 @@ function createSameOriginMiddleware() {
       }
     }
 
+    const vercelUrl = (process.env.VERCEL_URL || '').trim().toLowerCase();
+    if (vercelUrl && SAFE_HOST_PATTERN.test(vercelUrl)) {
+      allowedHosts.add(vercelUrl);
+    }
+
     if (!allowedHosts.has(originHost)) {
       return res.status(403).json({
         error: 'Forbidden cross-origin request.',
@@ -284,7 +314,7 @@ export function createApiApp(
   const loginRateLimiter = createLoginRateLimiter(
     options.loginRateLimitOptions ?? {
       windowMs: 60_000,
-      maxAttempts: 10,
+      maxAttempts: 6,
       maxUsernameAttempts: 6,
       maxTrackedKeys: 1_000,
     }
@@ -348,36 +378,63 @@ export function createApiApp(
     return res.status(200).send(batLines);
   });
 
-  // Username & Password Authentication Route (Rate-Limited, Non-Blocking Async Constant-Time Scrypt, Optional 1-RTT Snapshot)
+  // PIN & Legacy Credentials Authentication Route (Rate-Limited, Constant-Time, Optional 1-RTT Snapshot)
   app.post('/api/auth/login', loginRateLimiter, async (req, res) => {
     try {
-      const rawUsername = String(req.body?.username ?? '');
-      const rawPassword = String(req.body?.password ?? '');
-      const mappedEmail = resolveLoginUsernameToEmail(rawUsername);
+      const hasPinField =
+        typeof req.body?.pin === 'string' || typeof req.body?.pin === 'number';
+      let verifiedUser: Awaited<
+        ReturnType<typeof verifyProvisionedUserByPin>
+      > = null;
 
-      if (
-        !mappedEmail ||
-        !rawPassword ||
-        rawPassword.length > MAX_PASSWORD_LENGTH
-      ) {
-        await verifyDummyPasswordScryptAsync(
-          rawPassword.slice(0, MAX_PASSWORD_LENGTH)
+      if (hasPinField) {
+        const rawPin = String(req.body.pin ?? '');
+        if (!rawPin.trim() || rawPin.length > MAX_PASSWORD_LENGTH) {
+          await verifyDummyPasswordScryptAsync(
+            rawPin.slice(0, MAX_PASSWORD_LENGTH)
+          );
+          return res.status(401).json({
+            error: 'Invalid PIN. Please try again.',
+            code: 'INVALID_CREDENTIALS',
+          });
+        }
+
+        verifiedUser = await verifyProvisionedUserByPin(rawPin);
+        if (!verifiedUser) {
+          return res.status(401).json({
+            error: 'Invalid PIN. Please try again.',
+            code: 'INVALID_CREDENTIALS',
+          });
+        }
+      } else {
+        const rawUsername = String(req.body?.username ?? '');
+        const rawPassword = String(req.body?.password ?? '');
+        const mappedEmail = resolveLoginUsernameToEmail(rawUsername);
+
+        if (
+          !mappedEmail ||
+          !rawPassword ||
+          rawPassword.length > MAX_PASSWORD_LENGTH
+        ) {
+          await verifyDummyPasswordScryptAsync(
+            rawPassword.slice(0, MAX_PASSWORD_LENGTH)
+          );
+          return res.status(401).json({
+            error: 'Invalid username or password.',
+            code: 'INVALID_CREDENTIALS',
+          });
+        }
+
+        verifiedUser = await verifyProvisionedUserCredentials(
+          mappedEmail,
+          rawPassword
         );
-        return res.status(401).json({
-          error: 'Invalid username or password.',
-          code: 'INVALID_CREDENTIALS',
-        });
-      }
-
-      const verifiedUser = await verifyProvisionedUserCredentials(
-        mappedEmail,
-        rawPassword
-      );
-      if (!verifiedUser) {
-        return res.status(401).json({
-          error: 'Invalid username or password.',
-          code: 'INVALID_CREDENTIALS',
-        });
+        if (!verifiedUser) {
+          return res.status(401).json({
+            error: 'Invalid username or password.',
+            code: 'INVALID_CREDENTIALS',
+          });
+        }
       }
 
       const token = issueSignedPomosToken({
@@ -410,6 +467,12 @@ export function createApiApp(
         ...(snapshot ? { snapshot } : {}),
       });
     } catch (error: any) {
+      if (error instanceof PinConfigError) {
+        return res.status(500).json({
+          error: error.message,
+          code: error.code,
+        });
+      }
       return sendSafeServerError(
         res,
         'Login error',
@@ -1710,6 +1773,13 @@ async function startServer() {
   });
 }
 
-if (process.env.POMOS_SKIP_AUTO_LISTEN !== '1') {
+const invokedEntryPath = process.argv[1] ? path.resolve(process.argv[1]) : '';
+const isDirectServerRun = invokedEntryPath === path.resolve(__filename);
+
+if (
+  isDirectServerRun &&
+  process.env.POMOS_SKIP_AUTO_LISTEN !== '1' &&
+  process.env.VERCEL !== '1'
+) {
   startServer();
 }

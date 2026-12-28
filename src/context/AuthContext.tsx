@@ -31,6 +31,7 @@ interface AuthContextValue {
   getToken: () => Promise<string | null>;
   consumeInitialSnapshot: () => WorkspaceSnapshotResponse | null;
   refreshProfile: () => Promise<VerifiedAccountProfile | null>;
+  signInWithPin: (pin: string) => Promise<boolean>;
   signInWithUsername: (username: string, password: string) => Promise<void>;
   signOutOperator: () => Promise<void>;
   clearAuthError: () => void;
@@ -187,6 +188,79 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       return await verifyTokenWithBackend(token);
     }, [getToken, verifyTokenWithBackend]);
 
+  const signInWithPin = async (pin: string): Promise<boolean> => {
+    setAuthError(null);
+    const cleanPin = pin.trim();
+    if (!cleanPin) {
+      setAuthError('Please enter your PIN.');
+      return false;
+    }
+
+    try {
+      const loginRes = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          pin: cleanPin,
+          includeSnapshot: true,
+        }),
+      });
+
+      const loginData = await loginRes.json().catch(() => ({}));
+      if (!loginRes.ok || !loginData.token) {
+        if (typeof loginData.error === 'string' && loginData.error.trim()) {
+          setAuthError(loginData.error.trim());
+        } else if (loginRes.status === 401) {
+          setAuthError('Invalid PIN. Please try again.');
+        } else if (loginRes.status === 404) {
+          setAuthError(
+            'Authentication service is unavailable (404). Verify that the POMOS API backend is deployed.'
+          );
+        } else if (loginRes.status === 429) {
+          setAuthError(
+            'Too many PIN attempts. Please wait a minute and try again.'
+          );
+        } else if (loginRes.status >= 500) {
+          setAuthError(
+            'Server error while signing in. Check database and environment variable configuration.'
+          );
+        } else {
+          setAuthError('Unable to sign in right now. Please try again.');
+        }
+        return false;
+      }
+
+      memoryTokenRef.current = String(loginData.token);
+      initialSnapshotRef.current =
+        loginData.snapshot && typeof loginData.snapshot === 'object'
+          ? (loginData.snapshot as WorkspaceSnapshotResponse)
+          : null;
+
+      if (loginData.user && loginData.user.uid && loginData.user.email) {
+        const verifiedRole: AccountRole =
+          loginData.user.role === 'MANAGER' ? 'MANAGER' : 'OPERATOR';
+        setProfile({
+          id: Number(loginData.user.id),
+          uid: String(loginData.user.uid),
+          email: String(loginData.user.email),
+          role: verifiedRole,
+        });
+        setAuthError(null);
+        return true;
+      }
+
+      const verified = await verifyTokenWithBackend(memoryTokenRef.current);
+      return Boolean(verified);
+    } catch {
+      setAuthError(
+        'Unable to reach the authentication server. Please check your connection and try again.'
+      );
+      return false;
+    }
+  };
+
   const signInWithUsername = async (username: string, password: string) => {
     setAuthError(null);
     const cleanUsername = username.trim();
@@ -210,7 +284,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
       const loginData = await loginRes.json().catch(() => ({}));
       if (!loginRes.ok || !loginData.token) {
-        setAuthError(loginData.error || 'Invalid username or password.');
+        if (typeof loginData.error === 'string' && loginData.error.trim()) {
+          setAuthError(loginData.error.trim());
+        } else if (loginRes.status === 401) {
+          setAuthError('Invalid username or password.');
+        } else if (loginRes.status === 404) {
+          setAuthError(
+            'Authentication service is unavailable (404). Verify that the POMOS API backend is deployed.'
+          );
+        } else if (loginRes.status === 429) {
+          setAuthError(
+            'Too many sign-in attempts. Please wait a moment and try again.'
+          );
+        } else if (loginRes.status >= 500) {
+          setAuthError(
+            'Server error while signing in. Check database and environment variable configuration.'
+          );
+        } else {
+          setAuthError('Unable to sign in right now. Please try again.');
+        }
         return;
       }
 
@@ -237,7 +329,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
       await verifyTokenWithBackend(memoryTokenRef.current);
     } catch {
-      setAuthError('Invalid username or password.');
+      setAuthError(
+        'Unable to reach the authentication server. Please check your connection and try again.'
+      );
     }
   };
 
@@ -281,6 +375,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         getToken,
         consumeInitialSnapshot,
         refreshProfile,
+        signInWithPin,
         signInWithUsername,
         signOutOperator,
         clearAuthError: () => setAuthError(null),

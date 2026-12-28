@@ -37,20 +37,108 @@ export function isTransientConnectionError(err: unknown): boolean {
   return false;
 }
 
+function isLocalOrSocketHost(host: string): boolean {
+  const clean = host.trim().toLowerCase();
+  return (
+    !clean ||
+    clean.startsWith('/') ||
+    clean === 'localhost' ||
+    clean === '127.0.0.1' ||
+    clean === '::1'
+  );
+}
+
+function resolveSslOption(
+  isRemoteTcp: boolean,
+  connectionString?: string
+): false | { ca?: string; rejectUnauthorized: boolean } | undefined {
+  const explicitSsl = (process.env.DATABASE_SSL || '').trim().toLowerCase();
+  if (
+    explicitSsl === 'false' ||
+    explicitSsl === '0' ||
+    explicitSsl === 'disable'
+  ) {
+    return undefined;
+  }
+
+  if (connectionString && /[?&]sslmode=disable\b/i.test(connectionString)) {
+    return undefined;
+  }
+
+  if (!isRemoteTcp && explicitSsl !== 'true' && explicitSsl !== '1') {
+    return undefined;
+  }
+
+  const caCert = (process.env.DATABASE_SSL_CA || '').trim();
+  if (caCert) {
+    return {
+      ca: caCert.replace(/\\n/g, '\n'),
+      rejectUnauthorized: true,
+    };
+  }
+
+  const rejectUnauthorized =
+    (process.env.DATABASE_SSL_REJECT_UNAUTHORIZED || '')
+      .trim()
+      .toLowerCase() !== 'false';
+
+  return { rejectUnauthorized };
+}
+
+function buildPoolConfig() {
+  const isServerless = process.env.VERCEL === '1';
+  const baseOptions = {
+    max: isServerless ? 5 : 15,
+    // Close idle connections proactively before Cloud SQL / serverless proxy idle cutoffs
+    idleTimeoutMillis: isServerless ? 10000 : 15000,
+    connectionTimeoutMillis: 15000,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 5000,
+  };
+
+  const connectionString = (
+    process.env.DATABASE_URL ||
+    process.env.POSTGRES_URL ||
+    ''
+  ).trim();
+
+  if (connectionString) {
+    let isRemoteTcp = true;
+    try {
+      const parsed = new URL(connectionString);
+      isRemoteTcp = !isLocalOrSocketHost(parsed.hostname);
+    } catch {
+      isRemoteTcp = true;
+    }
+
+    const ssl = resolveSslOption(isRemoteTcp, connectionString);
+    return {
+      ...baseOptions,
+      connectionString,
+      ...(ssl ? { ssl } : {}),
+    };
+  }
+
+  const sqlHost = (process.env.SQL_HOST || '').trim();
+  const sqlPortRaw = (process.env.SQL_PORT || '').trim();
+  const parsedPort = sqlPortRaw ? Number(sqlPortRaw) : undefined;
+  const isRemoteTcp = Boolean(sqlHost) && !isLocalOrSocketHost(sqlHost);
+  const ssl = resolveSslOption(isRemoteTcp);
+
+  return {
+    ...baseOptions,
+    host: sqlHost || undefined,
+    ...(parsedPort && Number.isInteger(parsedPort) ? { port: parsedPort } : {}),
+    user: process.env.SQL_USER,
+    password: process.env.SQL_PASSWORD,
+    database: process.env.SQL_DB_NAME,
+    ...(ssl ? { ssl } : {}),
+  };
+}
+
 export const createPool = () => {
   if (!global._postgresPool) {
-    global._postgresPool = new Pool({
-      host: process.env.SQL_HOST,
-      user: process.env.SQL_USER,
-      password: process.env.SQL_PASSWORD,
-      database: process.env.SQL_DB_NAME,
-      max: 15,
-      // Close idle connections proactively before Cloud SQL / proxy idle cutoffs
-      idleTimeoutMillis: 15000,
-      connectionTimeoutMillis: 15000,
-      keepAlive: true,
-      keepAliveInitialDelayMillis: 5000,
-    });
+    global._postgresPool = new Pool(buildPoolConfig());
 
     global._postgresPool.on('error', (err: any) => {
       // pg.Pool automatically evicts disconnected idle clients and opens a fresh socket on next query.
