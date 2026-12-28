@@ -68,9 +68,19 @@ async function ensureSchemaOnFreshHostedDb(): Promise<void> {
   }
 }
 
+async function bundleVercelApi(): Promise<void> {
+  console.log('[POMOS][build] Bundling Vercel serverless API...');
+  execSync(
+    'npx esbuild scripts/api-entry.ts --bundle --platform=node --format=esm --target=node20 --packages=external --define:process.env.VERCEL=\\"1\\" --outfile=api/_bundle.mjs',
+    { stdio: 'inherit' }
+  );
+  console.log('[POMOS][build] Vercel serverless API bundled to api/_bundle.mjs.');
+}
+
 async function main() {
   await ensureSchemaOnFreshHostedDb();
   execSync('npx vite build', { stdio: 'inherit' });
+  await bundleVercelApi();
 }
 
 main().catch((err) => {
