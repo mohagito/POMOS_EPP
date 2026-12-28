@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Public Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-brand-purple: #7F58AF;
+  --color-brand-cyan: #64C5EB;
+  --color-brand-pink: #E84D8A;
+  --color-brand-amber: #FEB326;
+  --color-brand-dark: #1E162B;
+  --color-brand-surface: #FAF9F6;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: #FAF9F6;
+    color: #1E162B;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono, .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media print {
+  @page {
+    margin: 2mm;
+  }
+
+  html,
+  body {
+    background-color: #FFFFFF !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  aside,
+  header,
+  .no-print,
+  .no-print-sticker {
+    display: none !important;
+  }
+
+  #pomos-print-only-sticker {
+    display: flex !important;
+    width: 25mm !important;
+    height: 25mm !important;
+    padding: 1mm !important;
+    margin: 0 !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    text-align: center !important;
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  #pomos-print-only-sticker svg,
+  #pomos-print-only-sticker path {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    fill: #000000 !important;
+  }
+}

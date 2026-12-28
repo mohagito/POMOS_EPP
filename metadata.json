@@ -1,0 +1,6 @@
+{
+  "name": "POMOS – Production & Stock Management",
+  "description": "Industrial production entry, barcode/QR verification, and atomic stock movement management system for EPP NATUR.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
