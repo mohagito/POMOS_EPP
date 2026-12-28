@@ -3,7 +3,7 @@
   "buildCommand": "npx tsx scripts/vercel_build.ts",
   "outputDirectory": "dist",
   "functions": {
-    "api/index.cjs": {
+    "api/index.mjs": {
       "maxDuration": 30
     }
   },

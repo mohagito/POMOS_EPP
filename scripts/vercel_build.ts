@@ -69,25 +69,25 @@ async function ensureSchemaOnFreshHostedDb(): Promise<void> {
 }
 
 async function bundleVercelApi(): Promise<void> {
-  console.log('[POMOS][build] Bundling self-contained Vercel API (CJS)...');
+  console.log('[POMOS][build] Bundling self-contained Vercel API (ESM)...');
   const { build } = await import('esbuild');
   await build({
     entryPoints: ['scripts/api-entry.ts'],
     bundle: true,
     minify: true,
     platform: 'node',
-    format: 'cjs',
+    format: 'esm',
     target: 'node20',
-    outfile: 'api/index.cjs',
+    outfile: 'api/index.mjs',
     external: ['pg-native', 'firebase-admin', 'firebase-admin/*', 'vite'],
     define: {
       'process.env.VERCEL': '"1"',
     },
-    footer: {
-      js: 'if (module.exports && typeof module.exports.default === "function") { const _h = module.exports.default; _h.default = _h; module.exports = _h; }',
+    banner: {
+      js: 'import { createRequire as __pomosCreateRequire } from "module"; const require = __pomosCreateRequire(import.meta.url);',
     },
   });
-  console.log('[POMOS][build] Vercel serverless API bundled to api/index.cjs.');
+  console.log('[POMOS][build] Vercel serverless API bundled to api/index.mjs.');
 }
 
 async function main() {
