@@ -1,7 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { initializeApp, getApps } from 'firebase-admin/app';
-import { getAuth, Auth } from 'firebase-admin/auth';
+import type { Auth } from 'firebase-admin/auth';
 
 let cachedAdminAuth: Auth | null = null;
 
@@ -28,8 +27,12 @@ function resolveFirebaseProjectId(): string | undefined {
   return undefined;
 }
 
-export function getLazyAdminAuth(): Auth {
+export async function getLazyAdminAuth(): Promise<Auth> {
   if (!cachedAdminAuth) {
+    const [{ initializeApp, getApps }, { getAuth }] = await Promise.all([
+      import('firebase-admin/app'),
+      import('firebase-admin/auth'),
+    ]);
     if (!getApps().length) {
       const projectId = resolveFirebaseProjectId();
       initializeApp(projectId ? { projectId } : undefined);
@@ -40,5 +43,8 @@ export function getLazyAdminAuth(): Auth {
 }
 
 export const adminAuth = {
-  verifyIdToken: (token: string) => getLazyAdminAuth().verifyIdToken(token),
+  verifyIdToken: async (token: string) => {
+    const auth = await getLazyAdminAuth();
+    return auth.verifyIdToken(token);
+  },
 };

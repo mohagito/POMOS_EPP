@@ -7,5 +7,4 @@ coverage/
 .env*
 !.env.example
 backups/
-api/_bundle.mjs
 

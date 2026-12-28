@@ -65,10 +65,17 @@ import {
 import { warmDatabasePool } from './src/db/index.ts';
 import { AUTHORITATIVE_CATALOGUE } from './src/config/catalogueData.ts';
 
-dotenv.config();
+if (process.env.VERCEL !== '1') {
+  dotenv.config();
+}
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __filename =
+  typeof import.meta !== 'undefined' &&
+  typeof import.meta.url === 'string' &&
+  import.meta.url.length > 0
+    ? fileURLToPath(import.meta.url)
+    : '';
+const __dirname = __filename ? path.dirname(__filename) : process.cwd();
 
 export interface ApiAppOptions {
   customVerifier?: TokenVerifier;
@@ -1774,7 +1781,8 @@ async function startServer() {
 }
 
 const invokedEntryPath = process.argv[1] ? path.resolve(process.argv[1]) : '';
-const isDirectServerRun = invokedEntryPath === path.resolve(__filename);
+const isDirectServerRun =
+  Boolean(__filename) && invokedEntryPath === path.resolve(__filename);
 
 if (
   isDirectServerRun &&
